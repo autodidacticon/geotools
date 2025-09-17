@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mvn test:*)",
+      "Bash(cat:*)",
+      "WebFetch(domain:github.com)",
+      "Bash(mvn:*)",
+      "WebFetch(domain:docs.pinot.apache.org)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
