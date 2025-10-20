@@ -62,11 +62,10 @@ public class PinotIntegrationTestSetup extends JDBCTestSetup {
     @Override
     protected void setUpData() throws Exception {
         // Set up both WKT and WKB tables
-        setUpWKTTable();
-        setUpWKBTable();
+        setUpCitiesTable();
     }
 
-    public void setUpWKTTable() throws Exception {
+    public void setUpCitiesTable() throws Exception {
         // Load schema and table configuration for WKT
         String schemaJson = Files.readString(Path.of("src/test/resources/cities-schema.json"));
         String tableConfig = Files.readString(Path.of("src/test/resources/cities-table-offline.json"));
@@ -78,21 +77,6 @@ public class PinotIntegrationTestSetup extends JDBCTestSetup {
             ingestCsvData("cities.csv", "cities_OFFLINE");
         } catch (Exception e) {
             System.err.println("Failed to ingest WKT CSV data: " + e.getMessage());
-        }
-    }
-
-    public void setUpWKBTable() throws Exception {
-        // Load schema and table configuration for WKB
-        String schemaJson = Files.readString(Path.of("src/test/resources/cities-wkb-schema.json"));
-        String tableConfig = Files.readString(Path.of("src/test/resources/cities-wkb-table-offline.json"));
-
-        createSchemaAndTable(schemaJson, tableConfig, "WKB");
-
-        // Load data from cities-wkb.csv
-        try {
-            ingestCsvData("cities-wkb.csv", "citieswkb_OFFLINE");
-        } catch (Exception e) {
-            System.err.println("Failed to ingest WKB CSV data: " + e.getMessage());
         }
     }
 

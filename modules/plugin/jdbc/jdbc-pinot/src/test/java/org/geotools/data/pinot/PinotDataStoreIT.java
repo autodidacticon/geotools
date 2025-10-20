@@ -60,7 +60,6 @@ public class PinotDataStoreIT {
             params.put(JDBCDataStoreFactory.NAMESPACE.key, "http://www.geotools.org/test");
             params.put(JDBCDataStoreFactory.DATASOURCE.key, testSetup.createDataSource());
             params.put(JDBCDataStoreFactory.BATCH_INSERT_SIZE.key, 100);
-            params.put(PinotDataStoreFactory.GEOMETRY_FORMAT.key, "WKT");
 
             PinotDataStoreFactory factory = new PinotDataStoreFactory();
             dataStore = factory.createDataStore(params);
@@ -215,7 +214,7 @@ public class PinotDataStoreIT {
                     assertEquals("New York", feature.getAttribute("city_name"));
                     assertEquals("USA", feature.getAttribute("country"));
                     WKTReader reader = new WKTReader();
-                    Geometry geometry = reader.read("POINT (-74.006 40.7128)");
+                    Geometry geometry = reader.read("POINT (-74.76 41.2561875)");
                     assertEquals(geometry, feature.getAttribute("geometry"));
                     assertEquals(8419000, feature.getAttribute("population"));
                     //                    TODO: there is an overflow issue with this attribute

@@ -48,7 +48,7 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
 /** Unit tests for PinotDialectBasic focusing on geometry encoding/decoding and SQL generation. */
-public class PinotDialectWKTTest {
+public class PinotDialectTest {
 
     private PinotDialectBasic dialect;
     private GeometryFactory geometryFactory;
@@ -69,7 +69,6 @@ public class PinotDialectWKTTest {
         mocks = MockitoAnnotations.openMocks(this);
         geometryFactory = new GeometryFactory();
         dialect = new PinotDialectBasic(mockDataStore);
-        dialect.setUseWKB(false);
     }
 
     @Test
@@ -288,8 +287,6 @@ public class PinotDialectWKTTest {
 
     @Test
     public void testEncodeGeometryValueWKB() throws IOException {
-        // Switch to WKB mode
-        dialect.setUseWKB(true);
 
         // Test Point encoding
         Point point = geometryFactory.createPoint(new Coordinate(10.5, 20.3));
@@ -333,8 +330,6 @@ public class PinotDialectWKTTest {
 
     @Test
     public void testDecodeGeometryValueWKB() throws IOException, SQLException, FactoryException {
-        // Switch to WKB mode
-        dialect.setUseWKB(true);
 
         // Create a mock GeometryDescriptor
         SimpleFeatureTypeBuilder builder = new SimpleFeatureTypeBuilder();
@@ -406,8 +401,6 @@ public class PinotDialectWKTTest {
 
     @Test
     public void testDecodeGeometryEnvelopeWKB() throws SQLException, IOException {
-        // Switch to WKB mode
-        dialect.setUseWKB(true);
 
         // Test with valid polygon envelope
         Polygon expectedPolygon = geometryFactory.createPolygon(geometryFactory.createLinearRing(new Coordinate[] {
@@ -452,20 +445,5 @@ public class PinotDialectWKTTest {
 
         assertNotNull("Envelope should not be null for empty WKB", envelope);
         assertTrue("Envelope should be empty for empty WKB", envelope.isNull());
-    }
-
-    @Test
-    public void testConfigurationMethods() {
-        // Test default is true (WKB)
-        PinotDialectBasic newDialect = new PinotDialectBasic(mockDataStore);
-        assertTrue("Default should be WKB mode", newDialect.isUseWKB());
-
-        // Test setting to WKT
-        newDialect.setUseWKB(false);
-        assertEquals("Should be in WKT mode", false, newDialect.isUseWKB());
-
-        // Test setting to WKB
-        newDialect.setUseWKB(true);
-        assertEquals("Should be in WKB mode", true, newDialect.isUseWKB());
     }
 }

@@ -22,6 +22,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Objects;
+import org.apache.pinot.segment.local.utils.GeometrySerializer;
+import org.geotools.api.feature.simple.SimpleFeatureType;
 import org.geotools.api.feature.type.GeometryDescriptor;
 import org.geotools.jdbc.BasicSQLDialect;
 import org.geotools.jdbc.JDBCDataStore;
@@ -29,21 +31,14 @@ import org.geotools.util.factory.Hints;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryFactory;
-import org.locationtech.jts.io.ParseException;
-import org.locationtech.jts.io.WKBReader;
 import org.locationtech.jts.io.WKBWriter;
-import org.locationtech.jts.io.WKTReader;
-import org.locationtech.jts.io.WKTWriter;
 
 /**
- * Minimal SQL dialect for Apache Pinot JDBC support. Pinot offers ANSI-like SQL over JDBC, but currently does not
- * provide native geometry types; this basic dialect treats everything as standard SQL and relies on application-level
- * mapping of attributes. Supports both WKT (Well-Known Text) and WKB (Well-Known Binary) geometry storage formats.
+ * SQL dialect for Apache Pinot JDBC support. Pinot supports geometry types stored as WKT (Well-Known Text) or WKB
+ * (Well-Known Binary) in VARCHAR columns. This dialect provides encoding/decoding for Point, LineString, Polygon,
+ * MultiPoint, MultiLineString, MultiPolygon, and GeometryCollection types supported by Pinot.
  */
 public class PinotDialectBasic extends BasicSQLDialect {
-
-    /** Flag indicating whether geometries are stored as WKB (true) or WKT (false) */
-    private boolean useWKB = true;
 
     public PinotDialectBasic(JDBCDataStore dataStore) {
         super(dataStore);
@@ -51,44 +46,15 @@ public class PinotDialectBasic extends BasicSQLDialect {
 
     @Override
     public void encodeGeometryEnvelope(String tableName, String geometryColumn, StringBuffer sql) {
-        // Pinot stores geometry as WKT strings or WKB bytes, so we can directly select the column
+        // Pinot doesn't have a native envelope/extent function like PostGIS,
+        // so we select the geometry column and compute envelope client-side
         encodeColumnName(null, geometryColumn, sql);
     }
 
     @Override
-    public Envelope decodeGeometryEnvelope(ResultSet rs, int column, Connection cx) throws SQLException, IOException {
-        Geometry g;
-
-        if (useWKB) {
-            // Handle as WKB - Pinot stores WKB as hex strings, not raw bytes
-            byte[] wkbHex = rs.getBytes(column);
-            if (wkbHex.length == 0) {
-                return new Envelope();
-            }
-            try {
-                g = new WKBReader().read(wkbHex);
-            } catch (ParseException e) {
-                throw new IOException("Error decoding envelope WKB", e);
-            } catch (Exception e) {
-                throw new IOException("Error converting hex string to WKB bytes", e);
-            }
-        } else {
-            // Handle as WKT
-            String wkt = rs.getString(column);
-            if (wkt == null) {
-                return new Envelope();
-            }
-            wkt = wkt.trim();
-            if (wkt.isEmpty()) {
-                return new Envelope();
-            }
-            try {
-                g = new WKTReader().read(wkt);
-            } catch (ParseException e) {
-                throw new IOException("Error decoding envelope WKT", e);
-            }
-        }
-        return g == null ? new Envelope() : g.getEnvelopeInternal();
+    public Envelope decodeGeometryEnvelope(ResultSet rs, int column, Connection cx) throws SQLException {
+        Geometry geometry = GeometrySerializer.deserialize(rs.getBytes(column));
+        return Objects.isNull(geometry) ? new Envelope() : geometry.getEnvelopeInternal();
     }
 
     @Override
@@ -100,60 +66,43 @@ public class PinotDialectBasic extends BasicSQLDialect {
             Connection cx,
             Hints hints)
             throws IOException, SQLException {
+        return GeometrySerializer.deserialize(rs.getBytes(column));
+    }
 
-        if (useWKB) {
-            // Handle as WKB - Pinot stores WKB as hex strings, not raw bytes
-            byte[] wkbHex = rs.getBytes(column);
-            if (wkbHex.length == 0) {
-                return null;
-            }
-            try {
-                return new WKBReader(factory).read(wkbHex);
-            } catch (ParseException e) {
-                throw new IOException("Error decoding WKB", e);
-            } catch (Exception e) {
-                throw new IOException("Error converting hex string to WKB bytes", e);
-            }
-        } else {
-            // Handle as WKT
-            String wkt = rs.getString(column);
-            if (Objects.isNull(wkt)) {
-                return null;
-            }
-            wkt = wkt.trim();
-            if (wkt.isEmpty()) {
-                return null;
-            }
-            try {
-                return new WKTReader(factory).read(wkt);
-            } catch (ParseException e) {
-                throw new IOException("Error decoding WKT", e);
-            }
-        }
+    @Override
+    public Geometry decodeGeometryValue(
+            GeometryDescriptor descriptor,
+            ResultSet rs,
+            int column,
+            GeometryFactory factory,
+            Connection cx,
+            Hints hints)
+            throws IOException, SQLException {
+        return GeometrySerializer.deserialize(rs.getBytes(column));
     }
 
     @Override
     public void encodeGeometryValue(Geometry value, int dimension, int srid, StringBuffer sql) throws IOException {
-        if (value == null || value.isEmpty()) {
+        if (value == null) {
             sql.append("NULL");
             return;
         }
 
-        if (useWKB) {
-            // Encode as WKB
-            sql.append("ST_GeomFromWKB(");
-            byte[] wkb = new WKBWriter().write(value);
-            sql.append("0x");
-            for (byte b : wkb) {
-                sql.append(String.format("%02x", b));
-            }
-            sql.append(", ").append(srid).append(")");
-        } else {
-            // Encode as WKT
-            sql.append("ST_GeomFromText('");
-            sql.append(new WKTWriter().write(value));
-            sql.append("', ").append(srid).append(")");
+        String encoded;
+        // Encode as WKB hex string
+        WKBWriter writer = new WKBWriter(dimension);
+        byte[] wkb = writer.write(value);
+        encoded = bytesToHexString(wkb);
+        sql.append("ST_GeomFromWKB('").append(encoded).append("')");
+    }
+
+    @Override
+    public void encodeGeometryColumn(GeometryDescriptor gatt, String prefix, int srid, Hints hints, StringBuffer sql) {
+        // For Pinot, we just encode the column name as geometry is stored as VARCHAR
+        if (prefix != null) {
+            sql.append(prefix).append(".");
         }
+        encodeColumnName(null, gatt.getLocalName(), sql);
     }
 
     public String getName() {
@@ -195,9 +144,17 @@ public class PinotDialectBasic extends BasicSQLDialect {
     @Override
     public Integer getGeometrySRID(String schemaName, String tableName, String columnName, Connection cx)
             throws SQLException {
-        // Default to WGS84 (4326) for now
-        // In a real implementation, this might be stored in metadata or configuration
+        // Pinot doesn't have a geometry_columns table like PostGIS
+        // Default to WGS84 (4326) which is the most common for geographic data
+        // This could be overridden via configuration or table metadata if needed
         return 4326;
+    }
+
+    @Override
+    public void postCreateTable(String schemaName, SimpleFeatureType featureType, Connection cx) throws SQLException {
+        // Pinot doesn't require geometry column registration like PostGIS
+        // Geometries are stored as regular VARCHAR columns
+        // No spatial indexes need to be created explicitly
     }
 
     @Override
@@ -248,38 +205,16 @@ public class PinotDialectBasic extends BasicSQLDialect {
     }
 
     /**
-     * Sets the geometry storage format for this dialect.
+     * Converts a byte array to hex string for WKB storage.
      *
-     * @param useWKB true to use WKB format, false to use WKT format
+     * @param bytes byte array
+     * @return hex string representation
      */
-    public void setUseWKB(boolean useWKB) {
-        this.useWKB = useWKB;
-    }
-
-    /**
-     * Gets the current geometry storage format.
-     *
-     * @return true if using WKB, false if using WKT
-     */
-    public boolean isUseWKB() {
-        return useWKB;
-    }
-
-    /**
-     * Converts a hex string to byte array for WKB processing.
-     *
-     * @param hexString hex string representation of WKB
-     * @return byte array
-     */
-    private byte[] hexStringToBytes(String hexString) {
-        if (hexString == null || hexString.length() % 2 != 0) {
-            throw new IllegalArgumentException("Invalid hex string");
+    private String bytesToHexString(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(String.format("%02x", b & 0xFF));
         }
-
-        byte[] bytes = new byte[hexString.length() / 2];
-        for (int i = 0; i < hexString.length(); i += 2) {
-            bytes[i / 2] = (byte) Integer.parseInt(hexString.substring(i, i + 2), 16);
-        }
-        return bytes;
+        return sb.toString();
     }
 }

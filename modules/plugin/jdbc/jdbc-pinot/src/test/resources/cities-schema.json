@@ -15,7 +15,7 @@
     },
     {
       "name": "geometry",
-      "dataType": "STRING"
+      "dataType": "BYTES"
     }
   ],
   "metricFieldSpecs": [
