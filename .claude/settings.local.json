@@ -5,7 +5,11 @@
       "Bash(cat:*)",
       "WebFetch(domain:github.com)",
       "Bash(mvn:*)",
-      "WebFetch(domain:docs.pinot.apache.org)"
+      "WebFetch(domain:docs.pinot.apache.org)",
+      "Bash(jar tf:*)",
+      "Bash(chmod:*)",
+      "Bash(./setup_live_pinot.sh:*)",
+      "Bash(curl:*)"
     ],
     "deny": [],
     "ask": []

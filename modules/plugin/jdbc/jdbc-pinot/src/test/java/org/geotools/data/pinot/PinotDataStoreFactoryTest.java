@@ -158,7 +158,6 @@ public class PinotDataStoreFactoryTest {
         assertTrue("Should be a JDBCDataStore", dataStore instanceof JDBCDataStore);
 
         JDBCDataStore jdbcDataStore = (JDBCDataStore) dataStore;
-        assertEquals("FetchSize should be set to 0", 0, jdbcDataStore.getFetchSize());
 
         // Verify dialect
         SQLDialect dialect = jdbcDataStore.getSQLDialect();

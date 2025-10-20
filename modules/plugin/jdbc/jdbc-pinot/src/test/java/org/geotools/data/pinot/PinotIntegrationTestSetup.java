@@ -61,10 +61,42 @@ public class PinotIntegrationTestSetup extends JDBCTestSetup {
 
     @Override
     protected void setUpData() throws Exception {
-        // Load schema and table configuration
+        // Set up both WKT and WKB tables
+        setUpWKTTable();
+        setUpWKBTable();
+    }
+
+    public void setUpWKTTable() throws Exception {
+        // Load schema and table configuration for WKT
         String schemaJson = Files.readString(Path.of("src/test/resources/cities-schema.json"));
         String tableConfig = Files.readString(Path.of("src/test/resources/cities-table-offline.json"));
 
+        createSchemaAndTable(schemaJson, tableConfig, "WKT");
+
+        // Load data from cities.csv
+        try {
+            ingestCsvData("cities.csv", "cities_OFFLINE");
+        } catch (Exception e) {
+            System.err.println("Failed to ingest WKT CSV data: " + e.getMessage());
+        }
+    }
+
+    public void setUpWKBTable() throws Exception {
+        // Load schema and table configuration for WKB
+        String schemaJson = Files.readString(Path.of("src/test/resources/cities-wkb-schema.json"));
+        String tableConfig = Files.readString(Path.of("src/test/resources/cities-wkb-table-offline.json"));
+
+        createSchemaAndTable(schemaJson, tableConfig, "WKB");
+
+        // Load data from cities-wkb.csv
+        try {
+            ingestCsvData("cities-wkb.csv", "citieswkb_OFFLINE");
+        } catch (Exception e) {
+            System.err.println("Failed to ingest WKB CSV data: " + e.getMessage());
+        }
+    }
+
+    private void createSchemaAndTable(String schemaJson, String tableConfig, String type) throws Exception {
         // Create schema
         HttpRequest schemaRequest = HttpRequest.newBuilder()
                 .uri(URI.create(controllerUrl + "/schemas"))
@@ -74,12 +106,12 @@ public class PinotIntegrationTestSetup extends JDBCTestSetup {
 
         try {
             HttpResponse<String> response = httpClient.send(schemaRequest, HttpResponse.BodyHandlers.ofString());
-            System.out.println("Schema creation response: " + response.statusCode());
+            System.out.println(type + " Schema creation response: " + response.statusCode());
             if (response.statusCode() != 200) {
-                System.err.println("Schema creation response body: " + response.body());
+                System.err.println(type + " Schema creation response body: " + response.body());
             }
         } catch (Exception e) {
-            System.err.println("Failed to create schema: " + e.getMessage());
+            System.err.println("Failed to create " + type + " schema: " + e.getMessage());
         }
 
         // Create table
@@ -91,36 +123,28 @@ public class PinotIntegrationTestSetup extends JDBCTestSetup {
 
         try {
             HttpResponse<String> response = httpClient.send(tableRequest, HttpResponse.BodyHandlers.ofString());
-            System.out.println("Table creation response: " + response.statusCode());
+            System.out.println(type + " Table creation response: " + response.statusCode());
             if (response.statusCode() != 200) {
-                System.err.println("Table creation response body: " + response.body());
+                System.err.println(type + " Table creation response body: " + response.body());
             }
         } catch (Exception e) {
-            System.err.println("Failed to create table: " + e.getMessage());
-        }
-
-        // Load data from cities.csv
-        try {
-            ingestCsvData();
-        } catch (Exception e) {
-            System.err.println("Failed to ingest CSV data: " + e.getMessage());
-            // Don't fail setup - tests can handle empty data
+            System.err.println("Failed to create " + type + " table: " + e.getMessage());
         }
     }
 
-    private void ingestCsvData() throws Exception {
-        System.out.println("Starting CSV data ingestion...");
+    private void ingestCsvData(String csvFileName, String tableName) throws Exception {
+        System.out.println("Starting CSV data ingestion for " + tableName + "...");
 
         // Read the CSV file
-        Path csvPath = Path.of("src/test/resources/cities.csv");
+        Path csvPath = Path.of("src/test/resources/" + csvFileName);
         if (!Files.exists(csvPath)) {
             System.err.println("CSV file not found: " + csvPath);
             return;
         }
-        ingestFromFile(csvPath);
+        ingestFromFile(csvPath, tableName);
     }
 
-    private void ingestFromFile(Path csvPath) throws Exception {
+    private void ingestFromFile(Path csvPath, String tableName) throws Exception {
         System.out.println("Using /ingestFromFile endpoint for ingestion...");
 
         // Create multipart form data manually since Java 11 HttpClient doesn't have built-in multipart support
@@ -140,7 +164,7 @@ public class PinotIntegrationTestSetup extends JDBCTestSetup {
         String encodedBatchConfig = URLEncoder.encode(batchConfig, StandardCharsets.UTF_8);
 
         String ingestUrl = controllerUrl + "/ingestFromFile"
-                + "?tableNameWithType=cities_OFFLINE"
+                + "?tableNameWithType=" + tableName
                 + "&batchConfigMapStr=" + encodedBatchConfig;
 
         HttpRequest request = HttpRequest.newBuilder()

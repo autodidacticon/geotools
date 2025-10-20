@@ -31,9 +31,23 @@ public class PinotDataStoreFactory extends JDBCDataStoreFactory {
     public static final Param BROKERS =
             new Param("brokers", String.class, "comma separated list of brokers", true, "localhost:8099");
 
+    /** parameter for geometry encoding format */
+    public static final Param GEOMETRY_FORMAT =
+            new Param("geometryFormat", String.class, "Geometry storage format (WKT or WKB)", false, "WKB");
+
     @Override
     protected SQLDialect createSQLDialect(JDBCDataStore dataStore) {
         return new PinotDialectBasic(dataStore);
+    }
+
+    @Override
+    protected JDBCDataStore createDataStoreInternal(JDBCDataStore dataStore, Map<String, ?> params) throws IOException {
+        // Configure geometry format in the dialect
+        String geometryFormat = (String) GEOMETRY_FORMAT.lookUp(params);
+        if (dataStore.getSQLDialect() instanceof PinotDialectBasic dialect) {
+            dialect.setUseWKB("WKB".equalsIgnoreCase(geometryFormat));
+        }
+        return super.createDataStoreInternal(dataStore, params);
     }
 
     @Override
@@ -72,6 +86,7 @@ public class PinotDataStoreFactory extends JDBCDataStoreFactory {
         parameters.remove(DATABASE.key);
         parameters.remove(FETCHSIZE.key);
         parameters.put(BROKERS.key, BROKERS);
+        parameters.put(GEOMETRY_FORMAT.key, GEOMETRY_FORMAT);
     }
 
     @Override

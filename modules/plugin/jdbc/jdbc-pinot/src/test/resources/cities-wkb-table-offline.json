@@ -1,0 +1,17 @@
+{
+  "tableName": "citieswkb",
+  "segmentsConfig" : {
+    "replication" : "1",
+    "schemaName" : "citieswkb"
+  },
+  "tableIndexConfig" : {
+    "invertedIndexColumns" : [],
+    "loadMode"  : "MMAP"
+  },
+  "tenants" : {
+    "broker":"DefaultTenant",
+    "server":"DefaultTenant"
+  },
+  "tableType":"OFFLINE",
+  "metadata": {}
+}
