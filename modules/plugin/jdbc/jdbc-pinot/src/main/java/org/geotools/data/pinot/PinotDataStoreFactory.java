@@ -31,6 +31,9 @@ public class PinotDataStoreFactory extends JDBCDataStoreFactory {
     public static final Param BROKERS =
             new Param("brokers", String.class, "comma separated list of brokers", true, "localhost:8099");
 
+    public static final Param CONTROLLER = new Param(
+            "controller", String.class, "Pinot controller URL for admin operations", false, "http://localhost:9000");
+
     @Override
     protected SQLDialect createSQLDialect(JDBCDataStore dataStore) {
         return new PinotDialectBasic(dataStore);
@@ -38,7 +41,16 @@ public class PinotDataStoreFactory extends JDBCDataStoreFactory {
 
     @Override
     protected JDBCDataStore createDataStoreInternal(JDBCDataStore dataStore, Map<String, ?> params) throws IOException {
-        // may need this method later
+        // Set custom primary key finder for Pinot
+        PinotPrimaryKeyFinder primaryKeyFinder = new PinotPrimaryKeyFinder();
+
+        // Configure controller URL if provided
+        String controllerUrl = (String) CONTROLLER.lookUp(params);
+        if (controllerUrl != null) {
+            primaryKeyFinder.setControllerUrl(controllerUrl);
+        }
+
+        dataStore.setPrimaryKeyFinder(primaryKeyFinder);
         return super.createDataStoreInternal(dataStore, params);
     }
 
@@ -78,6 +90,7 @@ public class PinotDataStoreFactory extends JDBCDataStoreFactory {
         parameters.remove(DATABASE.key);
         parameters.remove(FETCHSIZE.key);
         parameters.put(BROKERS.key, BROKERS);
+        parameters.put(CONTROLLER.key, CONTROLLER);
     }
 
     @Override

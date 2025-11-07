@@ -126,3 +126,22 @@ When implementing a new JDBC datastore:
 - Tests may require specific database instances for OnlineTest classes
 - Use existing module patterns when adding new functionality
 - Follow OGC standards for spatial operations and data handling
+
+## WFS Query Examples
+
+For a point at coordinates [-89.9748, 35.9318]:
+
+### Option 1: Using BBOX (simpler)
+```
+http://localhost:8080/geoserver/nasa/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=nasa:entity&maxFeatures=50&outputFormat=application/json&CQL_FILTER=BBOX(geometry,-90.5,35.5,-89.5,36.5)
+```
+
+### Option 2: Using INTERSECTS with POLYGON
+```
+http://localhost:8080/geoserver/nasa/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=nasa:entity&maxFeatures=50&outputFormat=application/json&CQL_FILTER=INTERSECTS(geometry,POLYGON((-90.5 35.5,-90.5 36.5,-89.5 36.5,-89.5 35.5,-90.5 35.5)))
+```
+
+### Option 3: Using DWITHIN for proximity search
+```
+http://localhost:8080/geoserver/nasa/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=nasa:entity&maxFeatures=50&outputFormat=application/json&CQL_FILTER=DWITHIN(geometry,POINT(-89.9748 35.9318),1,kilometers)
+```

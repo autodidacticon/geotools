@@ -9,7 +9,9 @@
       "Bash(jar tf:*)",
       "Bash(chmod:*)",
       "Bash(./setup_live_pinot.sh:*)",
-      "Bash(curl:*)"
+      "Bash(curl:*)",
+      "Bash(tree:*)",
+      "Read(//Users/rmoorhead/git/pinot-http-client/**)"
     ],
     "deny": [],
     "ask": []

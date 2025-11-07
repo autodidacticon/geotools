@@ -13,6 +13,8 @@ import org.geotools.api.feature.simple.SimpleFeature;
 import org.geotools.api.feature.simple.SimpleFeatureType;
 import org.geotools.api.feature.type.AttributeDescriptor;
 import org.geotools.api.filter.FilterFactory;
+import org.geotools.api.filter.sort.SortBy;
+import org.geotools.api.filter.sort.SortOrder;
 import org.geotools.data.simple.SimpleFeatureCollection;
 import org.geotools.data.simple.SimpleFeatureIterator;
 import org.geotools.filter.FilterFactoryImpl;
@@ -176,6 +178,7 @@ public class PinotDataStoreIT {
             FilterFactory factory = new FilterFactoryImpl();
             // Filter for city_id = 1
             query.setFilter(factory.equals(factory.property("city_id"), factory.literal(1)));
+            query.setSortBy(factory.sort("city_id", SortOrder.ASCENDING));
             // Count features
             int count = source.getCount(query);
             assertEquals(1, count, "Feature count should be non-negative");
