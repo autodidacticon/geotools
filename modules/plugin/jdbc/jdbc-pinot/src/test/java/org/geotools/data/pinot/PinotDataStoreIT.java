@@ -13,7 +13,6 @@ import org.geotools.api.feature.simple.SimpleFeature;
 import org.geotools.api.feature.simple.SimpleFeatureType;
 import org.geotools.api.feature.type.AttributeDescriptor;
 import org.geotools.api.filter.FilterFactory;
-import org.geotools.api.filter.sort.SortBy;
 import org.geotools.api.filter.sort.SortOrder;
 import org.geotools.data.simple.SimpleFeatureCollection;
 import org.geotools.data.simple.SimpleFeatureIterator;
@@ -62,6 +61,7 @@ public class PinotDataStoreIT {
             params.put(JDBCDataStoreFactory.NAMESPACE.key, "http://www.geotools.org/test");
             params.put(JDBCDataStoreFactory.DATASOURCE.key, testSetup.createDataSource());
             params.put(JDBCDataStoreFactory.BATCH_INSERT_SIZE.key, 100);
+            params.put(PinotDataStoreFactory.CONTROLLER.key, testSetup.getControllerUrl());
 
             PinotDataStoreFactory factory = new PinotDataStoreFactory();
             dataStore = factory.createDataStore(params);

@@ -16,6 +16,13 @@
  */
 package org.geotools.data.pinot;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.teamraft.rdp.pinot.controller.ApiClient;
+import com.teamraft.rdp.pinot.controller.ConfigSuccessResponse;
+import com.teamraft.rdp.pinot.controller.JSON;
+import com.teamraft.rdp.pinot.controller.Schema;
+import com.teamraft.rdp.pinot.controller.client.SchemaApi;
+import com.teamraft.rdp.pinot.controller.client.TableApi;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -27,6 +34,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.util.Properties;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.apache.commons.dbcp.BasicDataSource;
 import org.apache.pinot.tc.ApachePinotCluster;
@@ -45,6 +53,9 @@ public class PinotIntegrationTestSetup extends JDBCTestSetup {
             .build();
     private String controllerUrl;
     String jdbcUrl;
+    private SchemaApi schemaApi;
+    private TableApi tableApi;
+    private ObjectMapper objectMapper;
 
     @Override
     protected void initializeDatabase() throws Exception {
@@ -57,6 +68,14 @@ public class PinotIntegrationTestSetup extends JDBCTestSetup {
         controllerUrl = String.format("http://localhost:%d", cluster.getControllerPort());
         jdbcUrl = String.format(
                 "jdbc:pinot://localhost:%d?brokers=localhost:%d", cluster.getControllerPort(), cluster.getBrokerPort());
+
+        // Initialize controller API client
+        ApiClient controllerApiClient = new ApiClient();
+        controllerApiClient.setBasePath(controllerUrl);
+
+        schemaApi = new SchemaApi(controllerApiClient);
+        tableApi = new TableApi(controllerApiClient);
+        objectMapper = new JSON().getContext(null);
     }
 
     @Override
@@ -66,53 +85,24 @@ public class PinotIntegrationTestSetup extends JDBCTestSetup {
     }
 
     public void setUpCitiesTable() throws Exception {
-        // Load schema and table configuration for WKT
-        String schemaJson = Files.readString(Path.of("src/test/resources/cities-schema.json"));
-        String tableConfig = Files.readString(Path.of("src/test/resources/cities-table-offline.json"));
+        // Load schema from JSON file
+        Schema schema = objectMapper.readValue(
+                Path.of("src/test/resources/cities-schema.json").toFile(), Schema.class);
 
-        createSchemaAndTable(schemaJson, tableConfig, "WKT");
+        // Create schema using API client
+        ConfigSuccessResponse schemaResponse = schemaApi.addSchema(true, false, schema);
+        System.out.println("Schema created successfully: " + schemaResponse.getStatus());
+
+        // Load and create table configuration
+        String tableConfig = Files.readString(Path.of("src/test/resources/cities-table-offline.json"));
+        ConfigSuccessResponse tableResponse = tableApi.addTable(null, false, tableConfig);
+        System.out.println("Table created successfully: " + tableResponse.getStatus());
 
         // Load data from cities.csv
         try {
             ingestCsvData("cities.csv", "cities_OFFLINE");
         } catch (Exception e) {
-            System.err.println("Failed to ingest WKT CSV data: " + e.getMessage());
-        }
-    }
-
-    private void createSchemaAndTable(String schemaJson, String tableConfig, String type) throws Exception {
-        // Create schema
-        HttpRequest schemaRequest = HttpRequest.newBuilder()
-                .uri(URI.create(controllerUrl + "/schemas"))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(schemaJson))
-                .build();
-
-        try {
-            HttpResponse<String> response = httpClient.send(schemaRequest, HttpResponse.BodyHandlers.ofString());
-            System.out.println(type + " Schema creation response: " + response.statusCode());
-            if (response.statusCode() != 200) {
-                System.err.println(type + " Schema creation response body: " + response.body());
-            }
-        } catch (Exception e) {
-            System.err.println("Failed to create " + type + " schema: " + e.getMessage());
-        }
-
-        // Create table
-        HttpRequest tableRequest = HttpRequest.newBuilder()
-                .uri(URI.create(controllerUrl + "/tables"))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(tableConfig))
-                .build();
-
-        try {
-            HttpResponse<String> response = httpClient.send(tableRequest, HttpResponse.BodyHandlers.ofString());
-            System.out.println(type + " Table creation response: " + response.statusCode());
-            if (response.statusCode() != 200) {
-                System.err.println(type + " Table creation response body: " + response.body());
-            }
-        } catch (Exception e) {
-            System.err.println("Failed to create " + type + " table: " + e.getMessage());
+            System.err.println("Failed to ingest CSV data: " + e.getMessage());
         }
     }
 
@@ -131,60 +121,63 @@ public class PinotIntegrationTestSetup extends JDBCTestSetup {
     private void ingestFromFile(Path csvPath, String tableName) throws Exception {
         System.out.println("Using /ingestFromFile endpoint for ingestion...");
 
-        // Create multipart form data manually since Java 11 HttpClient doesn't have built-in multipart support
-        String boundary = "----FormBoundary" + System.currentTimeMillis();
+        // Note: Using manual HTTP client for file ingestion due to URL encoding issues
+        // with complex JSON in query parameters in the controller-client API.
+        // The SchemaApi and TableApi are used successfully for schema/table creation.
+
         byte[] csvData = Files.readAllBytes(csvPath);
+        String fileName = csvPath.getFileName().toString();
 
-        String multipartBody =
-                createMultipartBody(boundary, csvData, csvPath.getFileName().toString());
-
-        // Build the URL with query parameters for Pinot ingestFromFile
-        // Configure CSV reader to handle the datetime column properly
-        String batchConfig = "{"
-                + "\"inputFormat\":\"csv\","
+        // Create batch config
+        String batchConfig = "{\"inputFormat\":\"csv\","
                 + "\"recordReader.prop.header\":\"city_id,city_name,country,geometry,population,timestampInEpoch\","
-                + "\"recordReader.prop.delimiter\":\",\""
-                + "}";
-        String encodedBatchConfig = URLEncoder.encode(batchConfig, StandardCharsets.UTF_8);
+                + "\"recordReader.prop.delimiter\":\",\"}";
 
-        String ingestUrl = controllerUrl + "/ingestFromFile"
-                + "?tableNameWithType=" + tableName
-                + "&batchConfigMapStr=" + encodedBatchConfig;
+        // Build multipart request following the pattern from pinot-http-client
+        String boundary =
+                "----WebKitFormBoundary" + UUID.randomUUID().toString().replace("-", "");
 
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(ingestUrl))
-                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .POST(HttpRequest.BodyPublishers.ofString(multipartBody))
-                .build();
+        StringBuilder bodyBuilder = new StringBuilder();
 
-        try {
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            System.out.println("IngestFromFile response: " + response.statusCode());
-            if (response.statusCode() == 200) {
-                System.out.println("CSV file ingested successfully via /ingestFromFile");
-                System.out.println("Response: " + response.body());
-            } else {
-                System.err.println("IngestFromFile failed. Response body: " + response.body());
-                throw new Exception("IngestFromFile returned status: " + response.statusCode());
-            }
-        } catch (Exception e) {
-            System.err.println("Error during /ingestFromFile request: " + e.getMessage());
-            throw e;
-        }
-    }
-
-    private String createMultipartBody(String boundary, byte[] fileData, String fileName) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("--").append(boundary).append("\r\n");
-        sb.append("Content-Disposition: form-data; name=\"file\"; filename=\"")
+        // Add file part
+        bodyBuilder.append("--").append(boundary).append("\r\n");
+        bodyBuilder
+                .append("Content-Disposition: form-data; name=\"file\"; filename=\"")
                 .append(fileName)
                 .append("\"\r\n");
-        sb.append("Content-Type: text/csv\r\n");
-        sb.append("\r\n");
-        sb.append(new String(fileData));
-        sb.append("\r\n");
-        sb.append("--").append(boundary).append("--\r\n");
-        return sb.toString();
+        bodyBuilder.append("Content-Type: text/csv\r\n\r\n");
+
+        byte[] header = bodyBuilder.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] footer = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+
+        // Combine parts
+        byte[] body = new byte[header.length + csvData.length + footer.length];
+        System.arraycopy(header, 0, body, 0, header.length);
+        System.arraycopy(csvData, 0, body, header.length, csvData.length);
+        System.arraycopy(footer, 0, body, header.length + csvData.length, footer.length);
+
+        // Build URL with query parameters
+        String encodedBatchConfig = URLEncoder.encode(batchConfig, StandardCharsets.UTF_8);
+        String url = controllerUrl + "/ingestFromFile?tableNameWithType=" + tableName + "&batchConfigMapStr="
+                + encodedBatchConfig;
+
+        // Create and send HTTP request
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body))
+                .build();
+
+        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+
+        if (response.statusCode() == 200) {
+            System.out.println("CSV file ingested successfully via /ingestFromFile");
+            System.out.println("Response: " + response.body());
+        } else {
+            System.err.println(
+                    "IngestFromFile failed. Status: " + response.statusCode() + ", Response: " + response.body());
+            throw new Exception("IngestFromFile returned status: " + response.statusCode());
+        }
     }
 
     @Override
@@ -259,6 +252,10 @@ public class PinotIntegrationTestSetup extends JDBCTestSetup {
     public boolean shouldRunTests(Connection cx) {
         // Check if Pinot cluster is running
         return cluster != null;
+    }
+
+    public String getControllerUrl() {
+        return controllerUrl;
     }
 
     public static int getBrokerPort() {

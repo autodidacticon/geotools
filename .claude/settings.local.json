@@ -11,7 +11,9 @@
       "Bash(./setup_live_pinot.sh:*)",
       "Bash(curl:*)",
       "Bash(tree:*)",
-      "Read(//Users/rmoorhead/git/pinot-http-client/**)"
+      "Read(//Users/rmoorhead/git/pinot-http-client/**)",
+      "Read(//Users/richard/.m2/repository/**)",
+      "Read(//Users/richard/git/pinot-http-client/**)"
     ],
     "deny": [],
     "ask": []
